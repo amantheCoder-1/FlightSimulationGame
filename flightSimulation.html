@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Red Limit - Final Stable Build</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Courier New', monospace; background: #000; color: #00ff41; }
+        .hud-panel {
+            position: absolute;
+            background: linear-gradient(180deg, rgba(8, 14, 26, 0.9), rgba(3, 6, 14, 0.92));
+            border: 1px solid rgba(91, 190, 255, 0.55);
+            box-shadow: 0 0 18px rgba(0, 152, 255, 0.14), inset 0 0 20px rgba(36, 90, 143, 0.18);
+            border-radius: 8px;
+            padding: 12px 14px;
+            z-index: 10;
+            pointer-events: none;
+            color: #9ee7ff;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            font-size: 12px;
+            line-height: 1.65;
+            min-width: 250px;
+            backdrop-filter: blur(3px);
+        }
+        .hud-title {
+            color: #d6f6ff;
+            font-weight: bold;
+            margin-bottom: 4px;
+            font-size: 12px;
+            letter-spacing: 1.2px;
+        }
+        .hud-value { color: #f8fcff; }
+        #hud-flight { top: 18px; left: 18px; }
+        #hud-systems { bottom: 18px; right: 18px; min-width: 280px; }
+        #hud-mission { top: 18px; right: 18px; min-width: 310px; }
+        #control-panel { bottom: 18px; left: 18px; min-width: 350px; }
+        #control-grid {
+            display: grid;
+            grid-template-columns: repeat(9, minmax(22px, auto));
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .ctrl-key {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 25px;
+            padding: 3px 7px;
+            border: 1px solid rgba(100, 200, 255, 0.4);
+            border-radius: 5px;
+            color: #84d4f5;
+            background: rgba(15, 36, 58, 0.55);
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .ctrl-key.active {
+            color: #02101a;
+            background: #7ff3ff;
+            border-color: #cbfdff;
+            box-shadow: 0 0 12px rgba(127, 243, 255, 0.7);
+        }
+        .ctrl-label {
+            color: #79a9c2;
+            font-size: 11px;
+            text-transform: none;
+            margin-top: 6px;
+        }
+        @media (max-width: 980px) {
+            .hud-panel { min-width: 0; width: calc(50vw - 26px); font-size: 11px; }
+            #hud-flight { top: 12px; left: 12px; }
+            #hud-mission { top: 12px; right: 12px; }
+            #control-panel { bottom: 12px; left: 12px; width: calc(62vw - 20px); }
+            #hud-systems { bottom: 12px; right: 12px; width: calc(38vw - 20px); }
+            #menu-container { top: 230px; right: 12px; }
+            #control-grid { grid-template-columns: repeat(5, minmax(20px, auto)); }
+        }
+        #menu-container {
+            position: absolute; top: 246px; right: 18px; z-index: 30;
+        }
+        #menu-btn {
+            background: #222; color: #00f3ff; border: 2px solid #00f3ff;
+            padding: 10px; cursor: pointer; width: 150px;
+        }
+        #history-panel {
+            margin-top: 10px; width: 250px; max-height: 300px;
+            background: rgba(0,0,0,0.9); border: 1px solid #00f3ff;
+            display: none; overflow-y: auto; padding: 10px; font-size: 11px;
+        }
+        #msg { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+            color: #ffff00; font-size: 30px; display: none; text-align: center; 
+            background: black; padding: 40px; z-index: 20; border: 5px solid #ff0000;
+        }
+        #flash { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: white; opacity: 0; pointer-events: none; z-index: 15; }
+        #start-hint { position: fixed; bottom: 20px; width: 100%; text-align: center; color: white; background: rgba(0,0,0,0.5); padding: 10px 0; }
+        #warn {
+            position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
+            color: #ff6767; font-weight: bold; letter-spacing: 2px;
+            background: rgba(20,0,0,0.65); border: 1px solid #ff3b3b;
+            padding: 6px 14px; z-index: 25; display: none;
+        }
+        .log-item { border-bottom: 1px solid #333; padding: 5px 0; color: #aaa; }
+    </style>
+</head>
+<body>
+    <div id="flash"></div>
+    <div id="hud-flight" class="hud-panel">
+        <div class="hud-title">Flight Dynamics</div>
+        DIST: <span id="score" class="hud-value">0</span>m<br>
+        SPEED: <span id="speed" class="hud-value">0</span> | ALT: <span id="altitude" class="hud-value">0</span>m<br>
+        ROLL: <span id="roll" class="hud-value">0</span>deg | G: <span id="gforce" class="hud-value">1.00</span>
+    </div>
+
+    <div id="hud-mission" class="hud-panel">
+        <div class="hud-title">Mission Ops</div>
+        MISSION: <span id="mission" class="hud-value">1</span><br>
+        WAYPOINTS: <span id="waypoint-progress" class="hud-value">0/5</span><br>
+        WP-DIST: <span id="wp-distance" class="hud-value">0</span>m<br>
+        WEATHER: <span id="weather" class="hud-value">CLEAR</span><br>
+        EVENT: <span id="event" class="hud-value">NONE</span>
+    </div>
+
+    <div id="hud-systems" class="hud-panel">
+        <div class="hud-title">Aircraft Systems</div>
+        FUEL: <span id="fuel" class="hud-value">100</span>% | BOOST: <span id="boost" class="hud-value">100</span>%<br>
+        VALUE: $<span id="rewards" class="hud-value">0</span> | COMBO: <span id="combo" class="hud-value">x1</span><br>
+        AUDIO: <span id="vol-status" class="hud-value">ON</span>
+    </div>
+
+    <div id="control-panel" class="hud-panel">
+        <div class="hud-title">Control Panel</div>
+        <div id="control-grid">
+            <span id="key-w" class="ctrl-key">W</span>
+            <span id="key-s" class="ctrl-key">S</span>
+            <span id="key-shift" class="ctrl-key">SHIFT</span>
+            <span id="key-up" class="ctrl-key">UP</span>
+            <span id="key-down" class="ctrl-key">DOWN</span>
+            <span id="key-left" class="ctrl-key">LEFT</span>
+            <span id="key-right" class="ctrl-key">RIGHT</span>
+            <span id="key-space" class="ctrl-key">SPACE</span>
+            <span id="key-mouse" class="ctrl-key">CLICK</span>
+        </div>
+        <div class="ctrl-label">Live input status: highlighted keys are currently engaged.</div>
+    </div>
+    <div id="warn"></div>
+    
+    <div id="menu-container">
+        <button id="menu-btn">FLIGHT LOGS</button>
+        <div id="history-panel">
+            <button id="volume-btn" onclick="toggleVolume()" style="width:100%; cursor:pointer;">SOUND: ON</button>
+            <hr>
+            <div id="history-list"></div>
+        </div>
+    </div>
+
+    <div id="msg">
+        <h1 style="color: red; margin:0">CATASTROPHIC FAILURE</h1>
+        <p id="reason"></p>
+        <p style="font-size: 18px; color: #fff;">PRESS [ SPACE ] TO REBOOT</p>
+    </div>
+
+    <div id="start-hint">CLICK TO START | W/S THROTTLE | ARROWS FLY | SHIFT AFTERBURNER | COMPLETE WAYPOINT MISSIONS</div>
+
+    <script type="importmap"> { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } } </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- 1. AUDIO SYSTEM ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const masterGain = audioCtx.createGain();
+        masterGain.connect(audioCtx.destination);
+        
+        let engineLowOsc, engineHighOsc, engineCoreGain, turbineGain;
+        let rumbleSource, rumbleGain, rumbleFilter;
+        let windSource, windGain, windFilter;
+        let warningToneTs = 0;
+        let isMuted = false;
+        let engineRunning = false;
+
+        function createNoiseBuffer(duration = 2) {
+            const sampleRate = audioCtx.sampleRate;
+            const length = Math.floor(sampleRate * duration);
+            const buffer = audioCtx.createBuffer(1, length, sampleRate);
+            const data = buffer.getChannelData(0);
+            let lastOut = 0;
+            for (let i = 0; i < length; i++) {
+                const white = (Math.random() * 2) - 1;
+                lastOut = (lastOut * 0.98) + (white * 0.12);
+                data[i] = lastOut;
+            }
+            return buffer;
+        }
+
+        function refreshVolumeUI() {
+            document.getElementById('vol-status').innerText = isMuted ? "OFF" : "ON";
+            document.getElementById('volume-btn').innerText = `SOUND: ${isMuted ? "OFF" : "ON"}`;
+        }
+
+        function updateControlPanel() {
+            const setActive = (id, on) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.classList.toggle('active', !!on);
+            };
+            setActive('key-w', !!keys['KeyW']);
+            setActive('key-s', !!keys['KeyS']);
+            setActive('key-up', !!keys['ArrowUp']);
+            setActive('key-down', !!keys['ArrowDown']);
+            setActive('key-left', !!keys['ArrowLeft']);
+            setActive('key-right', !!keys['ArrowRight']);
+            setActive('key-shift', !!keys['ShiftLeft'] || !!keys['ShiftRight']);
+            setActive('key-space', !!keys['Space']);
+        }
+
+        function pulseMouseControl() {
+            const el = document.getElementById('key-mouse');
+            if (!el) return;
+            el.classList.add('active');
+            setTimeout(() => el.classList.remove('active'), 180);
+        }
+
+        window.toggleVolume = () => {
+            isMuted = !isMuted;
+            masterGain.gain.setTargetAtTime(isMuted ? 0 : 1, audioCtx.currentTime, 0.1);
+            refreshVolumeUI();
+        };
+
+        function initAudio() {
+            if (engineRunning) return;
+            audioCtx.resume();
+
+            // Layered turbine model: core tone + compressor whine + low rumble + wind rush.
+            engineLowOsc = audioCtx.createOscillator();
+            engineHighOsc = audioCtx.createOscillator();
+            engineCoreGain = audioCtx.createGain();
+            turbineGain = audioCtx.createGain();
+            engineLowOsc.type = 'sawtooth';
+            engineHighOsc.type = 'triangle';
+            engineLowOsc.frequency.value = 48;
+            engineHighOsc.frequency.value = 130;
+            engineCoreGain.gain.value = 0.045;
+            turbineGain.gain.value = 0.02;
+            engineLowOsc.connect(engineCoreGain);
+            engineHighOsc.connect(turbineGain);
+            engineCoreGain.connect(masterGain);
+            turbineGain.connect(masterGain);
+            engineLowOsc.start();
+            engineHighOsc.start();
+
+            const noiseBuffer = createNoiseBuffer(2.5);
+            rumbleSource = audioCtx.createBufferSource();
+            rumbleSource.buffer = noiseBuffer;
+            rumbleSource.loop = true;
+            rumbleFilter = audioCtx.createBiquadFilter();
+            rumbleFilter.type = 'lowpass';
+            rumbleFilter.frequency.value = 160;
+            rumbleGain = audioCtx.createGain();
+            rumbleGain.gain.value = 0.02;
+            rumbleSource.connect(rumbleFilter);
+            rumbleFilter.connect(rumbleGain);
+            rumbleGain.connect(masterGain);
+            rumbleSource.start();
+
+            windSource = audioCtx.createBufferSource();
+            windSource.buffer = noiseBuffer;
+            windSource.loop = true;
+            windFilter = audioCtx.createBiquadFilter();
+            windFilter.type = 'highpass';
+            windFilter.frequency.value = 1200;
+            windGain = audioCtx.createGain();
+            windGain.gain.value = 0.005;
+            windSource.connect(windFilter);
+            windFilter.connect(windGain);
+            windGain.connect(masterGain);
+            windSource.start();
+
+            engineRunning = true;
+            document.getElementById('start-hint').style.display = 'none';
+        }
+
+        function playSfx(freq, dur = 0.2) {
+            if (!engineRunning) return;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+            osc.connect(g); g.connect(masterGain);
+            osc.start(); osc.stop(audioCtx.currentTime + dur);
+        }
+
+        // --- 2. HISTORY SYSTEM ---
+        function saveScore(d, v) {
+            let logs = JSON.parse(localStorage.getItem('redLimitLogs') || '[]');
+            logs.unshift({ time: new Date().toLocaleTimeString(), dist: d, val: v });
+            localStorage.setItem('redLimitLogs', JSON.stringify(logs.slice(0, 5)));
+            updateLogUI();
+        }
+
+        function updateLogUI() {
+            let logs = JSON.parse(localStorage.getItem('redLimitLogs') || '[]');
+            document.getElementById('history-list').innerHTML = logs.map(l => 
+                `<div class="log-item">${l.time}: ${l.dist}m - $${l.val}</div>`
+            ).join('') || "No logs found.";
+        }
+
+        // --- 3. THE WORLD ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.Fog(0x050505, 200, 1400);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 2000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Fighter Jet
+        const plane = new THREE.Group();
+        const jetMat = new THREE.MeshStandardMaterial({ color: 0xc8d2de, metalness: 0.92, roughness: 0.16 });
+        const darkMat = new THREE.MeshStandardMaterial({ color: 0x151a22, metalness: 0.7, roughness: 0.35 });
+        const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.38, 5.8, 14), jetMat);
+        fuselage.rotation.x = Math.PI / 2;
+        const nose = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.6, 14), jetMat);
+        nose.rotation.x = Math.PI / 2;
+        nose.position.z = 3.65;
+        const intake = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.8, 10), darkMat);
+        intake.rotation.x = Math.PI / 2;
+        intake.position.z = 3.85;
+        const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 16), new THREE.MeshStandardMaterial({
+            color: 0x69d8ff, emissive: 0x0d2433, metalness: 0.55, roughness: 0.22, transparent: true, opacity: 0.9
+        }));
+        canopy.position.set(0, 0.32, 0.65);
+        canopy.scale.set(1, 0.58, 1.7);
+
+        const wingGeom = new THREE.BoxGeometry(2.9, 0.07, 1.55);
+        const wingL = new THREE.Mesh(wingGeom, jetMat);
+        wingL.position.set(1.95, -0.02, 0.15);
+        wingL.rotation.y = -0.42;
+        const wingR = wingL.clone();
+        wingR.position.x = -1.95;
+        wingR.rotation.y = 0.42;
+
+        const rearWingGeom = new THREE.BoxGeometry(1.35, 0.06, 0.95);
+        const rearL = new THREE.Mesh(rearWingGeom, jetMat);
+        rearL.position.set(0.92, 0.12, -1.9);
+        rearL.rotation.y = -0.2;
+        const rearR = rearL.clone();
+        rearR.position.x = -0.92;
+        rearR.rotation.y = 0.2;
+
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, 0.9), jetMat);
+        fin.position.set(0, 0.68, -1.9);
+        const missileL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8), darkMat);
+        missileL.rotation.x = Math.PI / 2;
+        missileL.position.set(1.15, -0.23, 0.55);
+        const missileR = missileL.clone();
+        missileR.position.x = -1.15;
+
+        const jetStripeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 4.9), new THREE.MeshBasicMaterial({ color: 0xff3b6b }));
+        jetStripeL.position.set(0.22, 0.2, 0.2);
+        const jetStripeR = jetStripeL.clone();
+        jetStripeR.position.x = -0.22;
+
+        plane.add(
+            fuselage, nose, intake, canopy,
+            wingL, wingR, rearL, rearR, fin,
+            missileL, missileR, jetStripeL, jetStripeR
+        );
+        scene.add(plane);
+        plane.add(new THREE.PointLight(0xffffff, 50, 100));
+        const jetParts = [fuselage, nose, wingL, wingR, rearL, rearR, fin];
+        const jetDamageMats = jetParts.map(m => m.material);
+
+        // Afterburner visuals
+        const burnerOuterMat = new THREE.MeshBasicMaterial({ color: 0xff7a2d, transparent: true, opacity: 0.6 });
+        const burnerInnerMat = new THREE.MeshBasicMaterial({ color: 0x84d8ff, transparent: true, opacity: 0.78 });
+        const burnerOuter = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.7, 10), burnerOuterMat);
+        burnerOuter.rotation.x = -Math.PI / 2;
+        burnerOuter.position.z = -3.1;
+        const burnerInner = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.2, 10), burnerInnerMat);
+        burnerInner.rotation.x = -Math.PI / 2;
+        burnerInner.position.z = -2.9;
+        const burnerLight = new THREE.PointLight(0xff7a2d, 0.7, 18);
+        burnerLight.position.z = -3.3;
+        plane.add(burnerOuter, burnerInner, burnerLight);
+
+        scene.add(new THREE.AmbientLight(0x444444));
+        const keyLight = new THREE.DirectionalLight(0x77d6ff, 1.1);
+        keyLight.position.set(20, 30, -20);
+        scene.add(keyLight);
+
+        // Starfield (subtle parallax backdrop)
+        const starGeom = new THREE.BufferGeometry();
+        const starPos = new Float32Array(3000 * 3);
+        for (let i = 0; i < 3000; i++) {
+            const i3 = i * 3;
+            const a = Math.random() * Math.PI * 2;
+            const r = 220 + Math.random() * 420;
+            starPos[i3] = Math.cos(a) * r;
+            starPos[i3 + 1] = Math.sin(a) * r;
+            starPos[i3 + 2] = Math.random() * 5000 - 2500;
+        }
+        starGeom.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starField = new THREE.Points(
+            starGeom,
+            new THREE.PointsMaterial({ color: 0x88ccff, size: 1.8, sizeAttenuation: true, transparent: true, opacity: 0.8 })
+        );
+        scene.add(starField);
+
+        // TUNNEL & OBSTACLES
+        const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(160, 160, 4000, 32, 1, true), 
+            new THREE.MeshBasicMaterial({color: 0xff0000, wireframe: true, transparent: true, opacity: 0.1}));
+        tunnel.rotation.x = Math.PI/2;
+        scene.add(tunnel);
+
+        const obstacleMats = [
+            new THREE.MeshStandardMaterial({ color: 0xff355e, emissive: 0x330912, metalness: 0.65, roughness: 0.28 }),
+            new THREE.MeshStandardMaterial({ color: 0x32ff7e, emissive: 0x0a3318, metalness: 0.65, roughness: 0.28 }),
+            new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0x332800, metalness: 0.65, roughness: 0.28 }),
+            new THREE.MeshStandardMaterial({ color: 0x45aaf2, emissive: 0x071a33, metalness: 0.65, roughness: 0.28 }),
+            new THREE.MeshStandardMaterial({ color: 0xff6ad5, emissive: 0x2f0830, metalness: 0.65, roughness: 0.28 })
+        ];
+        const obstacles = [];
+        for(let i=0; i<200; i++) {
+            const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), obstacleMats[i % obstacleMats.length]);
+            mesh.userData = {};
+            scene.add(mesh); obstacles.push(mesh);
+            resetObj(mesh, true);
+        }
+
+        const rings = [];
+        for(let i=0; i<8; i++) {
+            const ring = new THREE.Mesh(
+                new THREE.TorusGeometry(8, 0.5, 12, 24),
+                new THREE.MeshStandardMaterial({ color: 0x00ff8f, emissive: 0x003315, metalness: 0.2, roughness: 0.6 })
+            );
+            ring.userData = { pulseSeed: Math.random() * Math.PI * 2 };
+            scene.add(ring); rings.push(ring);
+            resetObj(ring, true);
+        }
+
+        // Mission entities
+        const waypoint = new THREE.Mesh(
+            new THREE.TorusKnotGeometry(6.5, 0.8, 72, 12, 2, 3),
+            new THREE.MeshStandardMaterial({ color: 0x53f2ff, emissive: 0x08303a, metalness: 0.35, roughness: 0.45 })
+        );
+        waypoint.userData = { active: true };
+        scene.add(waypoint);
+
+        const supplyDrops = [];
+        for (let i = 0; i < 2; i++) {
+            const drop = new THREE.Mesh(
+                new THREE.BoxGeometry(3.2, 3.2, 3.2),
+                new THREE.MeshStandardMaterial({ color: 0xffd66b, emissive: 0x3a2d06, metalness: 0.4, roughness: 0.35 })
+            );
+            drop.visible = false;
+            drop.userData = { active: false, spin: 0.02 + Math.random() * 0.03 };
+            supplyDrops.push(drop);
+            scene.add(drop);
+        }
+
+        const rainGeom = new THREE.BufferGeometry();
+        const rainCount = 900;
+        const rainPos = new Float32Array(rainCount * 3);
+        for (let i = 0; i < rainCount; i++) {
+            const i3 = i * 3;
+            rainPos[i3] = (Math.random() - 0.5) * 360;
+            rainPos[i3 + 1] = (Math.random() - 0.5) * 280;
+            rainPos[i3 + 2] = Math.random() * 1800;
+        }
+        rainGeom.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+        const rain = new THREE.Points(
+            rainGeom,
+            new THREE.PointsMaterial({ color: 0x9bd5ff, size: 0.75, transparent: true, opacity: 0 })
+        );
+        scene.add(rain);
+
+        // Engine exhaust trail particles
+        const trailParticles = [];
+        const trailGeom = new THREE.SphereGeometry(0.09, 6, 6);
+        for (let i = 0; i < 70; i++) {
+            const mat = new THREE.MeshBasicMaterial({ color: 0x70f0ff, transparent: true, opacity: 0 });
+            const p = new THREE.Mesh(trailGeom, mat);
+            p.visible = false;
+            p.userData = { life: 0, vel: new THREE.Vector3() };
+            trailParticles.push(p);
+            scene.add(p);
+        }
+        let trailCursor = 0;
+        const crashDebris = [];
+        const debrisGeom = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+        for (let i = 0; i < 24; i++) {
+            const d = new THREE.Mesh(debrisGeom, new THREE.MeshBasicMaterial({ color: 0xff8855, transparent: true, opacity: 0 }));
+            d.visible = false;
+            d.userData = { life: 0, vel: new THREE.Vector3(), spin: new THREE.Vector3() };
+            crashDebris.push(d);
+            scene.add(d);
+        }
+
+        const crashFx = { active: false, timer: 0, isBoundary: false, shake: 0, collapse: 0, spin: new THREE.Vector3() };
+        const baseTunnelScale = new THREE.Vector3(1, 1, 1);
+        const camShake = new THREE.Vector3();
+
+        function resetObj(obj, init=false) {
+            const z = init ? Math.random()*2000 : plane.position.z + 1500;
+            const ang = Math.random()*Math.PI*2;
+            const rad = Math.random()*130;
+            obj.position.set(Math.cos(ang)*rad, Math.sin(ang)*rad, z);
+            if(obj.geometry.type === "IcosahedronGeometry") {
+                const scale = Math.random()*10 + 3;
+                obj.scale.setScalar(scale);
+                obj.material = obstacleMats[Math.floor(Math.random() * obstacleMats.length)];
+                obj.userData.orbitRadius = rad;
+                obj.userData.angle = ang;
+                obj.userData.orbitSpeed = (Math.random() * 0.03) - 0.015;
+                obj.userData.waveSpeed = 0.8 + Math.random() * 1.8;
+                obj.userData.waveAmp = 1 + Math.random() * 4;
+                obj.userData.phase = Math.random() * Math.PI * 2;
+                obj.userData.near = false;
+                obj.userData.nearAwarded = false;
+            }
+            obj.visible = true;
+        }
+
+        function resetWaypoint(init = false) {
+            const z = init ? plane.position.z + 700 : plane.position.z + 1300 + (Math.random() * 700);
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 28 + Math.random() * 72;
+            waypoint.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, z);
+            waypoint.visible = true;
+            waypoint.userData.active = true;
+        }
+
+        function activateSupplyDrop() {
+            const idleDrop = supplyDrops.find(d => !d.userData.active);
+            if (!idleDrop) return;
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 20 + Math.random() * 90;
+            idleDrop.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, plane.position.z + 900 + Math.random() * 500);
+            idleDrop.visible = true;
+            idleDrop.userData.active = true;
+        }
+
+        const weatherStates = {
+            CLEAR: { wind: 0.02, turb: 0.02, fogNear: 200, fogFar: 1400, rain: 0, danger: 1 },
+            WINDY: { wind: 0.12, turb: 0.09, fogNear: 180, fogFar: 1150, rain: 0.25, danger: 1.25 },
+            STORM: { wind: 0.2, turb: 0.18, fogNear: 135, fogFar: 860, rain: 0.85, danger: 1.6 }
+        };
+        const weatherOrder = ['CLEAR', 'WINDY', 'STORM'];
+        let weather = 'CLEAR';
+        let weatherTimer = 0;
+        let lightningCd = 180;
+
+        const eventState = { name: 'NONE', timer: 0, boundaryRadius: 155, obstacleBoost: 1, fuelLeak: 0 };
+        const missionState = { id: 1, completed: 0, target: 5, payout: 600 };
+        let fuel = 100;
+        let missionCompleteFlash = 0;
+
+        function pickWeather() {
+            const missionBias = Math.min(2, Math.floor((missionState.id - 1) / 2));
+            const idx = Math.max(0, Math.min(2, Math.floor(Math.random() * (2 + missionBias))));
+            weather = weatherOrder[idx];
+            weatherTimer = 600 + Math.floor(Math.random() * 700);
+            document.getElementById('weather').innerText = weather;
+        }
+
+        function triggerAdventureEvent() {
+            const roll = Math.random();
+            if (roll < 0.34) {
+                eventState.name = 'CANYON RUN';
+                eventState.timer = 460;
+                eventState.boundaryRadius = 130;
+                eventState.obstacleBoost = 1;
+                eventState.fuelLeak = 0;
+            } else if (roll < 0.68) {
+                eventState.name = 'MAGNETIC STORM';
+                eventState.timer = 430;
+                eventState.boundaryRadius = 155;
+                eventState.obstacleBoost = 1.7;
+                eventState.fuelLeak = 0;
+            } else {
+                eventState.name = 'FUEL LEAK';
+                eventState.timer = 380;
+                eventState.boundaryRadius = 155;
+                eventState.obstacleBoost = 1.15;
+                eventState.fuelLeak = 0.05;
+                activateSupplyDrop();
+            }
+            document.getElementById('event').innerText = eventState.name;
+        }
+
+        function endAdventureEvent() {
+            eventState.name = 'NONE';
+            eventState.timer = 0;
+            eventState.boundaryRadius = 155;
+            eventState.obstacleBoost = 1;
+            eventState.fuelLeak = 0;
+            document.getElementById('event').innerText = 'NONE';
+        }
+
+        function advanceMission() {
+            missionState.id += 1;
+            missionState.completed = 0;
+            missionState.target = Math.min(9, missionState.target + 1);
+            missionState.payout += 200;
+            val += missionState.payout;
+            fuel = Math.min(100, fuel + 28);
+            missionCompleteFlash = 60;
+            playSfx(1100, 0.18);
+            playSfx(1320, 0.15);
+            pickWeather();
+            triggerAdventureEvent();
+            resetWaypoint();
+        }
+
+        // --- 4. ENGINE ---
+        let speed = 0, score = 0, val = 0, crashed = false;
+        let boostEnergy = 100;
+        let combo = 1;
+        let comboTimer = 0;
+        const planeVel = new THREE.Vector3();
+        let prevSpeed = 0;
+        let gForce = 1;
+        let altitude = 0;
+        const keys = {};
+        window.onkeydown = e => { keys[e.code] = true; updateControlPanel(); initAudio(); if(e.code === 'Space' && crashed) location.reload(); };
+        window.onkeyup = e => { keys[e.code] = false; updateControlPanel(); };
+        window.onclick = () => { initAudio(); pulseMouseControl(); };
+        document.getElementById('menu-btn').onclick = (e) => {
+            e.stopPropagation();
+            const p = document.getElementById('history-panel');
+            p.style.display = p.style.display === 'block' ? 'none' : 'block';
+        };
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = performance.now() * 0.001;
+
+            // Movement
+            if (!crashed && keys['KeyW']) speed += 0.05;
+            if (!crashed && keys['KeyS']) speed -= 0.05;
+            const inputX = (!crashed ? ((keys['ArrowLeft'] ? 1 : 0) - (keys['ArrowRight'] ? 1 : 0)) : 0);
+            const inputY = (!crashed ? ((keys['ArrowUp'] ? 1 : 0) - (keys['ArrowDown'] ? 1 : 0)) : 0);
+            const boosting = (keys['ShiftLeft'] || keys['ShiftRight']) && boostEnergy > 1 && speed > 0.2;
+            if (!crashed && boosting) {
+                speed += 0.08;
+                boostEnergy = Math.max(0, boostEnergy - 0.9);
+            } else {
+                boostEnergy = Math.min(100, boostEnergy + 0.35);
+            }
+            speed = Math.max(0, Math.min(speed, 6));
+            if (!crashed) plane.translateZ(speed);
+            else speed = Math.max(0, speed * 0.97);
+
+            const lateralAuthority = 0.8 + speed * 0.2;
+            const verticalAuthority = 0.75 + speed * 0.16;
+            planeVel.x += ((inputX * lateralAuthority) - planeVel.x) * 0.09;
+            planeVel.y += ((inputY * verticalAuthority) - planeVel.y) * 0.09;
+            if (crashed) {
+                planeVel.multiplyScalar(0.96);
+            }
+            plane.position.x += planeVel.x;
+            plane.position.y += planeVel.y;
+            const weatherCfg = weatherStates[weather];
+            if (!crashed) {
+                const gust = Math.sin(t * 0.7) * weatherCfg.wind + (Math.random() - 0.5) * weatherCfg.turb;
+                const verticalBump = Math.cos(t * 0.9) * weatherCfg.turb * 0.42;
+                plane.position.x += gust;
+                plane.position.y += verticalBump;
+                planeVel.x += gust * 0.18;
+            }
+
+            if (!crashed) {
+                const rollTarget = THREE.MathUtils.clamp(-planeVel.x * 0.23, -0.95, 0.95);
+                const pitchTarget = THREE.MathUtils.clamp(-planeVel.y * 0.08 + speed * 0.02, -0.45, 0.38);
+                const yawTarget = THREE.MathUtils.clamp(planeVel.x * 0.03, -0.16, 0.16);
+                plane.rotation.z += (rollTarget - plane.rotation.z) * 0.13;
+                plane.rotation.x += (pitchTarget - plane.rotation.x) * 0.11;
+                plane.rotation.y += (yawTarget - plane.rotation.y) * 0.08;
+            }
+
+            // Audio pitch update
+            if(engineRunning) {
+                const throttle = speed / 6;
+                const maneuverStress = Math.min(1, (Math.abs(planeVel.x) + Math.abs(planeVel.y)) / 4);
+                engineLowOsc.frequency.setTargetAtTime(42 + (throttle * 150) + (!crashed && boosting ? 35 : 0), audioCtx.currentTime, 0.07);
+                engineHighOsc.frequency.setTargetAtTime(130 + (throttle * 540) + (!crashed && boosting ? 180 : 0), audioCtx.currentTime, 0.07);
+                engineCoreGain.gain.setTargetAtTime(0.03 + (throttle * 0.06) + (!crashed && boosting ? 0.03 : 0), audioCtx.currentTime, 0.09);
+                turbineGain.gain.setTargetAtTime(0.01 + (throttle * 0.05), audioCtx.currentTime, 0.09);
+                rumbleFilter.frequency.setTargetAtTime(90 + (throttle * 220), audioCtx.currentTime, 0.09);
+                rumbleGain.gain.setTargetAtTime(0.015 + (throttle * 0.04), audioCtx.currentTime, 0.1);
+                windFilter.frequency.setTargetAtTime(700 + (throttle * 3400), audioCtx.currentTime, 0.08);
+                windGain.gain.setTargetAtTime(0.005 + (throttle * 0.06) + (maneuverStress * 0.01), audioCtx.currentTime, 0.08);
+
+                if (!crashed && speed < 0.8 && Math.abs(plane.position.y) > 70 && (audioCtx.currentTime - warningToneTs) > 0.65) {
+                    playSfx(920, 0.08);
+                    warningToneTs = audioCtx.currentTime;
+                }
+            }
+
+            // Logic
+            if(!crashed && Math.sqrt(plane.position.x**2 + plane.position.y**2) > eventState.boundaryRadius) doCrash("BOUNDARY IMPACT");
+
+            obstacles.forEach(o => {
+                const u = o.userData;
+                u.angle += u.orbitSpeed * (0.8 + speed * 0.18) * eventState.obstacleBoost;
+                o.position.x = Math.cos(u.angle) * u.orbitRadius;
+                o.position.y = Math.sin(u.angle) * u.orbitRadius + Math.sin((t * u.waveSpeed) + u.phase) * u.waveAmp;
+                o.rotation.x += 0.01 + Math.abs(u.orbitSpeed) * 0.4;
+                o.rotation.y += 0.006;
+
+                const dist = plane.position.distanceTo(o.position);
+                const hitRadius = o.scale.x * 0.78;
+                if(!crashed && dist < hitRadius) doCrash("OBSTACLE COLLISION");
+
+                if (!u.nearAwarded && dist < hitRadius * 1.6) {
+                    u.near = true;
+                }
+                if (!u.nearAwarded && o.position.z < plane.position.z - 8) {
+                    if (u.near) {
+                        u.nearAwarded = true;
+                        combo = Math.min(12, combo + 1);
+                        comboTimer = 180;
+                        val += 20 * combo;
+                        playSfx(540 + combo * 25, 0.1);
+                    }
+                }
+                if(o.position.z < plane.position.z - 50) resetObj(o);
+            });
+
+            rings.forEach(r => {
+                const pulse = 1 + Math.sin(t * 4 + r.userData.pulseSeed) * 0.08;
+                r.scale.set(pulse, pulse, pulse);
+                r.rotation.z += 0.03;
+                if(!crashed && r.visible && plane.position.distanceTo(r.position) < 12) {
+                    r.visible = false;
+                    val += 100 * combo;
+                    combo = Math.min(12, combo + 1);
+                    comboTimer = 240;
+                    playSfx(880);
+                    document.getElementById('flash').style.opacity = '0.3';
+                    setTimeout(() => document.getElementById('flash').style.opacity = '0', 50);
+                }
+                if(r.position.z < plane.position.z - 50) resetObj(r);
+            });
+
+            if (waypoint.visible) {
+                waypoint.rotation.x += 0.02;
+                waypoint.rotation.y += 0.018;
+                const wpPulse = 1 + Math.sin(t * 5.5) * 0.14;
+                waypoint.scale.setScalar(wpPulse);
+                if (!crashed && plane.position.distanceTo(waypoint.position) < 13) {
+                    missionState.completed += 1;
+                    val += 220 * missionState.id;
+                    fuel = Math.min(100, fuel + 18);
+                    combo = Math.min(12, combo + 1);
+                    comboTimer = 260;
+                    playSfx(980, 0.12);
+                    playSfx(1240, 0.1);
+                    if (missionState.completed >= missionState.target) advanceMission();
+                    else resetWaypoint();
+                }
+                if (waypoint.position.z < plane.position.z - 80) resetWaypoint();
+            }
+
+            supplyDrops.forEach(drop => {
+                if (!drop.userData.active) return;
+                drop.rotation.x += drop.userData.spin;
+                drop.rotation.y += drop.userData.spin * 1.3;
+                if (!crashed && plane.position.distanceTo(drop.position) < 8) {
+                    drop.userData.active = false;
+                    drop.visible = false;
+                    fuel = Math.min(100, fuel + 35);
+                    val += 350;
+                    playSfx(760, 0.18);
+                }
+                if (drop.position.z < plane.position.z - 80) {
+                    drop.userData.active = false;
+                    drop.visible = false;
+                }
+            });
+
+            // Engine trail
+            if (!crashed && speed > 0.4) {
+                const tail = plane.localToWorld(new THREE.Vector3(0, 0, -2.15));
+                const p = trailParticles[trailCursor % trailParticles.length];
+                trailCursor++;
+                p.visible = true;
+                p.position.copy(tail);
+                p.material.opacity = 0.8;
+                p.userData.life = 1;
+                p.userData.vel.set(
+                    (Math.random() - 0.5) * 0.25,
+                    (Math.random() - 0.5) * 0.25,
+                    -0.7 - speed * 0.1
+                );
+            }
+
+            trailParticles.forEach(p => {
+                if (!p.visible) return;
+                p.position.add(p.userData.vel);
+                p.userData.life -= 0.04;
+                p.material.opacity = Math.max(0, p.userData.life * 0.9);
+                if (p.userData.life <= 0) p.visible = false;
+            });
+
+            if (crashFx.active) {
+                crashFx.timer++;
+                crashFx.shake = Math.max(0, crashFx.shake - 0.015);
+                crashFx.collapse = Math.max(0, crashFx.collapse - 0.01);
+                plane.rotation.x += crashFx.spin.x;
+                plane.rotation.y += crashFx.spin.y;
+                plane.rotation.z += crashFx.spin.z;
+                plane.position.y -= 0.35;
+
+                if (crashFx.isBoundary) {
+                    const squash = 1 - (0.32 * Math.sin(crashFx.timer * 0.25) * crashFx.collapse);
+                    tunnel.scale.set(baseTunnelScale.x * squash, baseTunnelScale.y * squash, baseTunnelScale.z);
+                }
+
+                crashDebris.forEach(d => {
+                    if (!d.visible) return;
+                    d.position.add(d.userData.vel);
+                    d.rotation.x += d.userData.spin.x;
+                    d.rotation.y += d.userData.spin.y;
+                    d.userData.life -= 0.03;
+                    d.material.opacity = Math.max(0, d.userData.life);
+                    if (d.userData.life <= 0) d.visible = false;
+                });
+            } else {
+                tunnel.scale.copy(baseTunnelScale);
+            }
+
+            if (comboTimer > 0) comboTimer--;
+            else combo = 1;
+
+            if (!crashed) {
+                const fuelUse = 0.008 + (speed * 0.0055) + (boosting ? 0.043 : 0) + (weatherCfg.danger * 0.0025) + eventState.fuelLeak;
+                fuel = Math.max(0, fuel - fuelUse);
+                if (fuel <= 0) doCrash("FUEL DEPLETION");
+            }
+
+            weatherTimer--;
+            if (!crashed && weatherTimer <= 0) pickWeather();
+
+            if (eventState.timer > 0) {
+                eventState.timer--;
+                if (eventState.timer === 0) endAdventureEvent();
+            }
+
+            lightningCd--;
+            if (!crashed && weather === 'STORM' && lightningCd <= 0) {
+                lightningCd = 120 + Math.floor(Math.random() * 180);
+                document.getElementById('flash').style.opacity = '0.2';
+                setTimeout(() => document.getElementById('flash').style.opacity = '0', 70);
+                if ((audioCtx.currentTime - warningToneTs) > 0.2) {
+                    playSfx(180, 0.06);
+                    warningToneTs = audioCtx.currentTime;
+                }
+            }
+
+            altitude = Math.max(0, Math.floor((plane.position.y + 160) * 16));
+            const longitudinalG = Math.abs(speed - prevSpeed) * 2.2;
+            const lateralG = Math.abs(planeVel.x) * 0.16 + Math.abs(planeVel.y) * 0.12;
+            gForce = THREE.MathUtils.clamp(1 + longitudinalG + lateralG, 0.6, 9.5);
+            prevSpeed = speed;
+
+            // UI & Cam
+            document.getElementById('score').innerText = Math.floor(plane.position.z);
+            document.getElementById('rewards').innerText = val;
+            document.getElementById('speed').innerText = Math.round(speed * 100);
+            document.getElementById('boost').innerText = Math.floor(boostEnergy);
+            document.getElementById('combo').innerText = `x${combo}`;
+            document.getElementById('altitude').innerText = altitude;
+            document.getElementById('roll').innerText = Math.round(THREE.MathUtils.radToDeg(plane.rotation.z));
+            document.getElementById('gforce').innerText = gForce.toFixed(2);
+            document.getElementById('mission').innerText = missionState.id;
+            document.getElementById('waypoint-progress').innerText = `${missionState.completed}/${missionState.target}`;
+            document.getElementById('wp-distance').innerText = Math.floor(plane.position.distanceTo(waypoint.position));
+            document.getElementById('fuel').innerText = Math.floor(fuel);
+            document.getElementById('weather').innerText = weather;
+            tunnel.position.z = plane.position.z + 500;
+            starField.position.z = plane.position.z * 0.22;
+            const stormLightBoost = eventState.name === 'MAGNETIC STORM' ? (Math.sin(t * 16) * 0.6) : 0;
+            keyLight.intensity = 0.9 + Math.sin(t * 3) * 0.25 + stormLightBoost;
+            scene.fog.near += (weatherCfg.fogNear - scene.fog.near) * 0.05;
+            scene.fog.far += (weatherCfg.fogFar - scene.fog.far) * 0.05;
+            rain.material.opacity += (weatherCfg.rain - rain.material.opacity) * 0.08;
+            const rainAttr = rain.geometry.attributes.position;
+            for (let i = 0; i < rainCount; i++) {
+                const i3 = i * 3;
+                rainPos[i3 + 2] -= speed * 2.4 + 5;
+                if (rainPos[i3 + 2] < plane.position.z - 220) {
+                    rainPos[i3 + 2] = plane.position.z + 1600 + Math.random() * 450;
+                    rainPos[i3] = plane.position.x + (Math.random() - 0.5) * 360;
+                    rainPos[i3 + 1] = plane.position.y + (Math.random() - 0.5) * 280;
+                }
+            }
+            rainAttr.needsUpdate = true;
+            rain.position.z = plane.position.z - 50;
+
+            const burnerPower = THREE.MathUtils.clamp((speed / 6) + (!crashed && boosting ? 0.65 : 0), 0.15, 1.8);
+            burnerOuter.scale.set(1, 1, burnerPower);
+            burnerInner.scale.set(1, 1, burnerPower * 0.92);
+            burnerOuter.material.opacity = 0.38 + burnerPower * 0.24;
+            burnerInner.material.opacity = 0.45 + burnerPower * 0.28;
+            burnerLight.intensity = 0.4 + burnerPower * 2.2;
+
+            const nearBoundary = Math.sqrt(plane.position.x**2 + plane.position.y**2) > (eventState.boundaryRadius - 10);
+            const isStalling = !crashed && speed < 0.8 && Math.abs(plane.position.y) > 70;
+            const warnEl = document.getElementById('warn');
+            if (!crashed && nearBoundary) {
+                warnEl.style.display = 'block';
+                warnEl.innerText = 'BOUNDARY ALERT';
+            } else if (isStalling) {
+                warnEl.style.display = 'block';
+                warnEl.innerText = 'STALL WARNING';
+            } else if (!crashed && boosting && boostEnergy < 8) {
+                warnEl.style.display = 'block';
+                warnEl.innerText = 'AFTERBURNER LOW';
+            } else if (!crashed && fuel < 15) {
+                warnEl.style.display = 'block';
+                warnEl.innerText = 'FUEL CRITICAL';
+            } else if (!crashed && missionCompleteFlash > 0) {
+                warnEl.style.display = 'block';
+                warnEl.innerText = `MISSION ${missionState.id - 1} COMPLETE`;
+            } else {
+                warnEl.style.display = 'none';
+            }
+
+            if (missionCompleteFlash > 0) missionCompleteFlash--;
+
+            camShake.set(
+                (Math.random() - 0.5) * crashFx.shake,
+                (Math.random() - 0.5) * crashFx.shake,
+                (Math.random() - 0.5) * crashFx.shake
+            );
+            camera.fov += (((75 + (speed * 1.8)) - camera.fov) * 0.08);
+            camera.updateProjectionMatrix();
+            camera.position.lerp(new THREE.Vector3(0, 5, -15).applyMatrix4(plane.matrixWorld).add(camShake), 0.1);
+            camera.lookAt(plane.position);
+            renderer.render(scene, camera);
+        }
+
+        function doCrash(r) {
+            crashed = true;
+            crashFx.active = true;
+            crashFx.timer = 0;
+            crashFx.isBoundary = r === "BOUNDARY IMPACT";
+            crashFx.shake = crashFx.isBoundary ? 1.1 : 0.7;
+            crashFx.collapse = crashFx.isBoundary ? 1 : 0.45;
+            crashFx.spin.set(
+                (Math.random() - 0.5) * 0.12,
+                (Math.random() - 0.5) * 0.2,
+                (Math.random() - 0.5) * 0.3 + 0.15
+            );
+            jetDamageMats.forEach(mat => {
+                mat.color.offsetHSL(0, -0.2, -0.35);
+                mat.emissive = new THREE.Color(0x2c0000);
+            });
+            wingL.rotation.z = -0.22;
+            wingR.rotation.z = 0.22;
+
+            const crashPoint = plane.position.clone();
+            crashDebris.forEach((d, i) => {
+                d.visible = true;
+                d.position.copy(crashPoint);
+                d.position.x += (Math.random() - 0.5) * 2.2;
+                d.position.y += (Math.random() - 0.5) * 1.5;
+                d.position.z += (Math.random() - 0.5) * 2.2;
+                d.userData.life = 1 - (i * 0.012);
+                d.material.opacity = 0.95;
+                d.userData.vel.set(
+                    (Math.random() - 0.5) * 0.7,
+                    Math.random() * 0.6,
+                    (Math.random() - 0.5) * 0.7
+                );
+                d.userData.spin.set(Math.random() * 0.3, Math.random() * 0.3, Math.random() * 0.3);
+            });
+
+            if(engineRunning) {
+                engineCoreGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                turbineGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                rumbleGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                windGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+            }
+            playSfx(100, 0.5);
+            playSfx(65, 0.8);
+            document.getElementById('msg').style.display = 'block';
+            document.getElementById('reason').innerText = `${r} - AIRFRAME CRITICAL DAMAGE`;
+            document.getElementById('warn').style.display = 'none';
+            waypoint.visible = false;
+            supplyDrops.forEach(drop => { drop.visible = false; drop.userData.active = false; });
+            saveScore(Math.floor(plane.position.z), val);
+        }
+
+        updateLogUI();
+        refreshVolumeUI();
+        updateControlPanel();
+        pickWeather();
+        triggerAdventureEvent();
+        resetWaypoint(true);
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        animate();
+    </script>
+</body>
+</html>
